@@ -86,8 +86,8 @@ No external dependencies required — `server.py` uses only the Python standard 
 On push to `main`/`master`, the GitHub Actions workflow builds a Docker image and pushes it to GitHub Container Registry:
 
 ```bash
-docker pull ghcr.io/<username>/epstein-files:latest
-docker run -p 8000:8000 ghcr.io/<username>/epstein-files:latest
+docker pull ghcr.io/rex-arnab/epstein-files-video_explorer:latest
+docker run -p 8000:8000 ghcr.io/rex-arnab/epstein-files-video_explorer:latest
 ```
 
 ## Disclaimer
