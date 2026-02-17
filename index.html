@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epstein Files - Media Explorer</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  * { scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 3px; }
+  .progress-bar:hover .progress-thumb { display: block !important; }
+  .progress-bar:hover { height: 6px !important; }
+  .player-wrapper:fullscreen { background: #000; }
+  .player-wrapper:fullscreen video { max-height: 100vh; }
+  .player-wrapper:fullscreen #video-controls { opacity: 1; }
+  .controls-visible #video-controls { opacity: 1 !important; }
+  #video-controls { transition: opacity 0.3s; }
+  .fade-in { animation: fadeIn 0.15s ease; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .play-anim { animation: playAnim 0.4s ease forwards; }
+  @keyframes playAnim { 0% { opacity: 0.8; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); } }
+  select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%2371717a' viewBox='0 0 24 24'%3E%3Cpath d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 4px center; padding-right: 18px; -webkit-appearance: none; appearance: none; }
+  .file-item.active { background: #2563eb !important; color: #fff; }
+  .file-item.active .ext-badge { background: #1d4ed8; }
+  .file-item.active .size-text { color: #93c5fd; }
+  .speed-menu { bottom: 100%; }
+  /* Mobile: sidebar overlay */
+  @media (max-width: 767px) {
+    #playlist-view { position: relative; }
+    #sidebar { position: absolute; left: 0; top: 0; bottom: 0; z-index: 20; width: 260px; transform: translateX(-100%); transition: transform 0.2s ease; }
+    #sidebar.open { transform: translateX(0); }
+    #sidebar-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 19; }
+    #sidebar.open + #sidebar-overlay { display: block; }
+    .nav-filters-desktop { display: none !important; }
+    .nav-mobile-menu { display: flex !important; }
+    .info-bar-actions { flex-wrap: wrap; }
+  }
+  @media (min-width: 768px) {
+    #sidebar { transform: none !important; }
+    #sidebar-overlay { display: none !important; }
+    .nav-mobile-menu { display: none !important; }
+    #btn-sidebar-toggle { display: none !important; }
+  }
+  /* Touch-friendly: larger tap targets on mobile */
+  @media (max-width: 767px) {
+    .file-item { padding: 8px !important; font-size: 12px !important; }
+    #video-controls .flex button { padding: 6px !important; }
+    #video-controls .flex button svg { width: 20px; height: 20px; }
+    .progress-bar { height: 6px !important; }
+  }
+  /* Mobile filter drawer */
+  #mobile-filter-drawer { display: none; }
+  #mobile-filter-drawer.open { display: block; }
+</style>
+</head>
+<body class="bg-zinc-950 text-zinc-200 h-screen flex flex-col overflow-hidden select-none">
+
+<!-- NAV BAR -->
+<nav class="h-9 bg-zinc-900 border-b border-zinc-800 flex items-center px-2 gap-2 shrink-0 text-xs z-30">
+  <!-- Mobile: sidebar toggle -->
+  <button id="btn-sidebar-toggle" onclick="toggleSidebar()" class="p-1 hover:text-white text-zinc-400 hidden" title="Toggle Playlist">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+  </button>
+  <span class="font-bold text-zinc-100 whitespace-nowrap mr-1">EF Media</span>
+  <div class="flex bg-zinc-800 rounded overflow-hidden">
+    <button id="btn-playlist" onclick="setView('playlist')" class="px-2 py-1 bg-blue-600 text-white" title="Playlist View">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h10M18 14l4 4-4 4"/></svg>
+    </button>
+    <button id="btn-grid" onclick="setView('grid')" class="px-2 py-1 text-zinc-400 hover:text-zinc-200" title="Grid View">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+    </button>
+  </div>
+  <div id="grid-cols-ctrl" class="hidden items-center gap-1">
+    <span class="text-zinc-500">Cols:</span>
+    <input type="range" id="grid-cols" min="1" max="8" value="4" class="w-16 h-1 accent-blue-600" oninput="setGridCols(this.value)">
+    <span id="grid-cols-val" class="text-zinc-400 w-3">4</span>
+  </div>
+  <div class="flex-1"></div>
+  <!-- Desktop: search + filters inline -->
+  <div class="nav-filters-desktop flex items-center gap-2">
+    <input id="search-input" type="text" placeholder="Search files... (/)" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-0.5 w-48 text-xs text-zinc-200 placeholder-zinc-500 outline-none focus:border-blue-600">
+    <select id="filter-ext" onchange="applyFilters()" class="bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-xs text-zinc-300 outline-none">
+      <option value="all">All Ext</option>
+      <option value="mp4">mp4</option>
+      <option value="avi">avi</option>
+      <option value="mov">mov</option>
+      <option value="mp3">mp3</option>
+    </select>
+    <select id="filter-dataset" onchange="applyFilters()" class="bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-xs text-zinc-300 outline-none">
+      <option value="all">All DS</option>
+      <option value="2">DS 2</option>
+      <option value="8">DS 8</option>
+      <option value="9">DS 9</option>
+      <option value="10">DS 10</option>
+    </select>
+    <select id="filter-watched" onchange="applyFilters()" class="bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-xs text-zinc-300 outline-none">
+      <option value="all">All</option>
+      <option value="watched">Watched</option>
+      <option value="unwatched">Unwatched</option>
+    </select>
+    <select id="sort-by" onchange="applyFilters()" class="bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-xs text-zinc-300 outline-none">
+      <option value="file_num-asc">File# ↑</option>
+      <option value="file_num-desc">File# ↓</option>
+      <option value="name-asc">Name A-Z</option>
+      <option value="name-desc">Name Z-A</option>
+      <option value="size-asc">Size ↑</option>
+      <option value="size-desc">Size ↓</option>
+      <option value="dataset-asc">Dataset ↑</option>
+      <option value="dataset-desc">Dataset ↓</option>
+      <option value="ext-asc">Ext A-Z</option>
+    </select>
+  </div>
+  <!-- Mobile: filter & search button -->
+  <div class="nav-mobile-menu items-center gap-1 hidden">
+    <button onclick="toggleMobileSearch()" class="p-1 hover:text-white text-zinc-400" title="Search">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+    </button>
+    <button onclick="toggleMobileFilters()" class="p-1 hover:text-white text-zinc-400" title="Filters">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
+    </button>
+  </div>
+  <button onclick="toggleStats()" class="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-400 hover:text-zinc-200" title="Stats">
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="4" y="14" width="4" height="6" rx="0.5"/><rect x="10" y="8" width="4" height="12" rx="0.5"/><rect x="16" y="4" width="4" height="16" rx="0.5"/></svg>
+  </button>
+  <button onclick="toggleShortcuts()" class="px-1.5 py-0.5 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-500 hover:text-zinc-200 font-bold hidden md:block" title="Keyboard Shortcuts">?</button>
+</nav>
+
+<!-- MOBILE SEARCH BAR (hidden by default) -->
+<div id="mobile-search-bar" class="bg-zinc-900 border-b border-zinc-800 px-2 py-1.5 hidden md:hidden">
+  <input id="search-input-mobile" type="text" placeholder="Search files..." class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 w-full text-xs text-zinc-200 placeholder-zinc-500 outline-none focus:border-blue-600" oninput="syncSearch(this.value)">
+</div>
+
+<!-- MOBILE FILTER DRAWER (hidden by default) -->
+<div id="mobile-filter-drawer" class="bg-zinc-900 border-b border-zinc-800 px-2 py-2 md:hidden">
+  <div class="grid grid-cols-2 gap-2">
+    <select id="filter-ext-mobile" onchange="syncFilter('ext',this.value)" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-300 outline-none">
+      <option value="all">All Extensions</option>
+      <option value="mp4">mp4</option>
+      <option value="avi">avi</option>
+      <option value="mov">mov</option>
+      <option value="mp3">mp3</option>
+    </select>
+    <select id="filter-dataset-mobile" onchange="syncFilter('dataset',this.value)" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-300 outline-none">
+      <option value="all">All Datasets</option>
+      <option value="2">Dataset 2</option>
+      <option value="8">Dataset 8</option>
+      <option value="9">Dataset 9</option>
+      <option value="10">Dataset 10</option>
+    </select>
+    <select id="filter-watched-mobile" onchange="syncFilter('watched',this.value)" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-300 outline-none">
+      <option value="all">All Status</option>
+      <option value="watched">Watched</option>
+      <option value="unwatched">Unwatched</option>
+    </select>
+    <select id="sort-by-mobile" onchange="syncFilter('sort',this.value)" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-300 outline-none">
+      <option value="file_num-asc">File# ↑</option>
+      <option value="file_num-desc">File# ↓</option>
+      <option value="name-asc">Name A-Z</option>
+      <option value="name-desc">Name Z-A</option>
+      <option value="size-asc">Size ↑</option>
+      <option value="size-desc">Size ↓</option>
+      <option value="dataset-asc">Dataset ↑</option>
+      <option value="dataset-desc">Dataset ↓</option>
+      <option value="ext-asc">Ext A-Z</option>
+    </select>
+  </div>
+</div>
+
+<!-- PLAYLIST VIEW -->
+<div id="playlist-view" class="flex-1 flex overflow-hidden relative">
+  <!-- Sidebar -->
+  <aside id="sidebar" class="w-64 bg-zinc-900 border-r border-zinc-800 flex flex-col shrink-0">
+    <div class="px-2 py-1 border-b border-zinc-800 text-[10px] text-zinc-500 flex justify-between">
+      <span id="file-count">0 files</span>
+      <span id="watched-count">0 watched</span>
+    </div>
+    <div id="file-list" class="flex-1 overflow-y-auto"></div>
+  </aside>
+  <!-- Sidebar overlay (mobile only) -->
+  <div id="sidebar-overlay" onclick="toggleSidebar()"></div>
+  <!-- Player Area -->
+  <main class="flex-1 flex flex-col overflow-hidden bg-zinc-950 min-w-0">
+    <div id="player-wrapper" class="player-wrapper flex-1 bg-black flex items-center justify-center relative overflow-hidden cursor-pointer controls-visible" onclick="handlePlayerClick(event)" ondblclick="toggleFullscreen()">
+      <video id="video" class="max-w-full max-h-full"></video>
+      <!-- Center play icon for initial/paused state -->
+      <div id="center-play" class="absolute inset-0 flex items-center justify-center pointer-events-none">
+        <div class="w-16 h-16 bg-black/60 rounded-full flex items-center justify-center">
+          <svg viewBox="0 0 24 24" width="32" height="32" fill="white"><path d="M8 5v14l11-7z"/></svg>
+        </div>
+      </div>
+      <!-- Play/pause tap animation -->
+      <div id="play-anim" class="absolute inset-0 flex items-center justify-center pointer-events-none hidden">
+        <div class="w-14 h-14 bg-black/50 rounded-full flex items-center justify-center">
+          <svg id="play-anim-icon" viewBox="0 0 24 24" width="28" height="28" fill="white"></svg>
+        </div>
+      </div>
+      <!-- Loading spinner -->
+      <div id="video-loading" class="absolute inset-0 flex items-center justify-center pointer-events-none hidden">
+        <div class="w-10 h-10 border-3 border-zinc-600 border-t-blue-500 rounded-full animate-spin"></div>
+      </div>
+      <!-- Error overlay -->
+      <div id="video-error" class="absolute inset-0 flex flex-col items-center justify-center bg-black/80 hidden">
+        <svg viewBox="0 0 24 24" width="48" height="48" fill="#ef4444"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+        <p id="error-msg" class="text-zinc-400 text-sm mt-2">Cannot play this format</p>
+        <button onclick="downloadVideo();event.stopPropagation()" class="mt-2 px-3 py-1 bg-blue-600 hover:bg-blue-700 rounded text-xs text-white">Download Instead</button>
+      </div>
+      <!-- Time tooltip on progress hover -->
+      <div id="time-tooltip" class="absolute bottom-12 bg-black/90 text-white text-[10px] px-1.5 py-0.5 rounded pointer-events-none hidden"></div>
+      <!-- Video Controls -->
+      <div id="video-controls" class="absolute bottom-0 left-0 right-0 bg-black/70 opacity-100" onclick="event.stopPropagation()">
+        <!-- Progress Bar -->
+        <div class="progress-bar relative h-1 cursor-pointer group" style="height:3px" id="progress-bar" onmousedown="startSeeking(event)" onmousemove="hoverProgress(event)" onmouseleave="hideTimeTooltip()" ontouchstart="startSeekingTouch(event)" ontouchmove="seekMoveTouch(event)" ontouchend="stopSeeking()">
+          <div id="progress-buffered" class="absolute top-0 left-0 h-full bg-zinc-600" style="width:0%"></div>
+          <div id="progress-played" class="absolute top-0 left-0 h-full bg-blue-500" style="width:0%"></div>
+          <div id="progress-thumb" class="absolute w-3 h-3 bg-blue-500 rounded-full hidden" style="top:-4px;left:0%"></div>
+        </div>
+        <!-- Controls Row -->
+        <div class="flex items-center gap-1 px-2 py-1">
+          <button onclick="prevVideo()" class="p-0.5 hover:text-white text-zinc-400" title="Previous (P)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+          <button onclick="skip(-10)" class="p-0.5 hover:text-white text-zinc-400 text-[10px] font-bold" title="Rewind 10s (J)">-10</button>
+          <button id="btn-play" onclick="togglePlay()" class="p-0.5 hover:text-white text-zinc-300" title="Play/Pause (Space)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+          <button onclick="skip(10)" class="p-0.5 hover:text-white text-zinc-400 text-[10px] font-bold" title="Forward 10s (L)">+10</button>
+          <button onclick="nextVideo()" class="p-0.5 hover:text-white text-zinc-400" title="Next (N)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+          <span id="time-display" class="text-[10px] text-zinc-400 ml-1 font-mono hidden sm:inline min-w-[70px]">0:00 / 0:00</span>
+          <div class="flex-1"></div>
+          <!-- Volume (hidden on mobile) -->
+          <div class="hidden sm:flex items-center gap-1 group/vol">
+            <button onclick="toggleMute()" class="p-0.5 hover:text-white text-zinc-400" title="Mute (M)">
+              <svg id="vol-icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>
+            </button>
+            <input id="vol-slider" type="range" min="0" max="1" step="0.05" value="1" class="w-14 h-1 accent-blue-600 opacity-0 group-hover/vol:opacity-100 transition-opacity" oninput="setVolume(this.value)">
+          </div>
+          <!-- Speed -->
+          <div class="relative">
+            <button id="btn-speed" onclick="toggleSpeedMenu()" class="px-1 py-0.5 hover:text-white text-zinc-400 text-[10px] font-mono" title="Playback Speed">1x</button>
+            <div id="speed-menu" class="speed-menu absolute right-0 bg-zinc-800 border border-zinc-700 rounded shadow-lg hidden z-50">
+              <button onclick="setSpeed(0.25)" class="block w-full px-3 py-1 text-[10px] hover:bg-zinc-700 text-left">0.25x</button>
+              <button onclick="setSpeed(0.5)" class="block w-full px-3 py-1 text-[10px] hover:bg-zinc-700 text-left">0.5x</button>
+              <button onclick="setSpeed(0.75)" class="block w-full px-3 py-1 text-[10px] hover:bg-zinc-700 text-left">0.75x</button>
+              <button onclick="setSpeed(1)" class="block w-full px-3 py-1 text-[10px] hover:bg-zinc-700 text-left font-bold">1x</button>
+              <button onclick="setSpeed(1.25)" class="block w-full px-3 py-1 text-[10px] hover:bg-zinc-700 text-left">1.25x</button>
+              <button onclick="setSpeed(1.5)" class="block w-full px-3 py-1 text-[10px] hover:bg-zinc-700 text-left">1.5x</button>
+              <button onclick="setSpeed(2)" class="block w-full px-3 py-1 text-[10px] hover:bg-zinc-700 text-left">2x</button>
+            </div>
+          </div>
+          <button onclick="toggleFullscreen()" class="p-0.5 hover:text-white text-zinc-400" title="Fullscreen (F)">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+    <!-- Info Bar -->
+    <div class="bg-zinc-900 border-t border-zinc-800 px-2 sm:px-3 py-1.5 sm:py-0 sm:h-9 flex flex-wrap sm:flex-nowrap items-center gap-1 sm:gap-3 shrink-0 text-xs">
+      <span id="info-name" class="font-mono text-zinc-300 truncate flex-1 min-w-0">No file selected</span>
+      <span id="info-meta" class="text-zinc-500 whitespace-nowrap hidden sm:inline"></span>
+      <div class="flex items-center gap-1">
+        <button onclick="downloadVideo()" class="flex items-center gap-1 px-2 py-0.5 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-400 hover:text-zinc-200" title="Download">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+          <span class="hidden sm:inline">DL</span>
+        </button>
+        <button onclick="copyLink()" class="flex items-center gap-1 px-2 py-0.5 bg-zinc-800 hover:bg-zinc-700 rounded text-zinc-400 hover:text-zinc-200" title="Copy shareable link">
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>
+          <span class="hidden sm:inline">Link</span>
+        </button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- GRID VIEW -->
+<div id="grid-view" class="flex-1 overflow-y-auto p-1 sm:p-2 hidden">
+  <div id="grid-container" class="grid gap-1 sm:gap-2" style="grid-template-columns:repeat(4,1fr)"></div>
+</div>
+
+<!-- STATS MODAL -->
+<div id="stats-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 hidden" onclick="if(event.target===this)toggleStats()">
+  <div class="bg-zinc-900 border border-zinc-700 rounded-lg shadow-2xl w-[calc(100%-2rem)] max-w-96 max-h-[80vh] overflow-y-auto">
+    <div class="flex items-center justify-between px-4 py-2 border-b border-zinc-800">
+      <span class="font-bold text-sm">Stats</span>
+      <button onclick="toggleStats()" class="text-zinc-500 hover:text-zinc-200">&times;</button>
+    </div>
+    <div id="stats-content" class="p-4 text-xs space-y-3"></div>
+  </div>
+</div>
+
+<!-- SHORTCUTS MODAL -->
+<div id="shortcuts-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 hidden" onclick="if(event.target===this)toggleShortcuts()">
+  <div class="bg-zinc-900 border border-zinc-700 rounded-lg shadow-2xl w-[calc(100%-2rem)] max-w-80">
+    <div class="flex items-center justify-between px-4 py-2 border-b border-zinc-800">
+      <span class="font-bold text-sm">Keyboard Shortcuts</span>
+      <button onclick="toggleShortcuts()" class="text-zinc-500 hover:text-zinc-200">&times;</button>
+    </div>
+    <div class="p-3 text-xs space-y-1 font-mono">
+      <div class="grid grid-cols-2 gap-y-1 gap-x-4">
+        <span class="text-zinc-400">Space / K</span><span>Play / Pause</span>
+        <span class="text-zinc-400">J</span><span>Rewind 10s</span>
+        <span class="text-zinc-400">L</span><span>Forward 10s</span>
+        <span class="text-zinc-400">← →</span><span>Seek ±5s</span>
+        <span class="text-zinc-400">↑ ↓</span><span>Volume ±5%</span>
+        <span class="text-zinc-400">F</span><span>Fullscreen</span>
+        <span class="text-zinc-400">M</span><span>Mute</span>
+        <span class="text-zinc-400">N</span><span>Next video</span>
+        <span class="text-zinc-400">P</span><span>Previous video</span>
+        <span class="text-zinc-400">0-9</span><span>Seek 0%-90%</span>
+        <span class="text-zinc-400">/</span><span>Focus search</span>
+        <span class="text-zinc-400">Esc</span><span>Close / Exit</span>
+        <span class="text-zinc-400">?</span><span>This help</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AGE VERIFICATION GATE -->
+<div id="age-gate" class="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950 hidden p-4">
+  <div class="bg-zinc-900 border border-zinc-700 rounded-lg shadow-2xl w-full max-w-96 text-center">
+    <div class="px-6 py-5 border-b border-zinc-800">
+      <svg viewBox="0 0 24 24" width="40" height="40" fill="#eab308" class="mx-auto mb-3"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+      <h2 class="text-lg font-bold text-zinc-100">Age Verification Required</h2>
+      <p class="text-xs text-zinc-400 mt-2">This site contains materials from the U.S. Department of Justice Epstein case files. You must be 18 years or older to access this content.</p>
+    </div>
+    <div class="p-4">
+      <p class="text-sm text-zinc-300 mb-4">Are you 18 years of age or older?</p>
+      <div class="flex gap-3 justify-center">
+        <button onclick="ageVerify(true)" class="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded">Yes, I am 18+</button>
+        <button onclick="ageVerify(false)" class="px-6 py-2 bg-zinc-700 hover:bg-zinc-600 text-zinc-300 text-sm rounded">No</button>
+      </div>
+      <p class="text-[9px] text-zinc-600 mt-4 leading-tight">Disclaimer: I do not own any of these videos or resources. All materials are property of the U.S. Department of Justice. If requested by the DOJ, this project will be taken down immediately.</p>
+    </div>
+  </div>
+</div>
+
+<!-- AGE DENIED -->
+<div id="age-denied" class="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950 hidden">
+  <div class="text-center">
+    <svg viewBox="0 0 24 24" width="48" height="48" fill="#ef4444" class="mx-auto mb-3"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+    <h2 class="text-lg font-bold text-red-400">Access Denied</h2>
+    <p class="text-sm text-zinc-400 mt-2">You must be 18 years or older to access this content.</p>
+  </div>
+</div>
+
+<!-- DISCLAIMER -->
+<div class="bg-zinc-900 border-t border-zinc-800 px-3 py-1 text-center shrink-0">
+  <p class="text-[9px] sm:text-[10px] text-zinc-600 leading-tight">Disclaimer: I do not own any of these videos or resources. All materials are property of the U.S. Department of Justice. If requested by the DOJ, this project will be taken down immediately.</p>
+</div>
+
+<!-- TOAST -->
+<div id="toast" class="fixed bottom-4 right-4 z-50 bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs px-3 py-2 rounded shadow-lg hidden"></div>
+
+<script>
+// ==================== STATE ====================
+const S = {
+  files: [],
+  filtered: [],
+  view: 'playlist',
+  idx: -1,
+  gridCols: 4,
+  watched: new Set(),
+  seeking: false,
+  controlsTimer: null,
+  gridObserver: null,
+};
+
+const $ = id => document.getElementById(id);
+const video = $('video');
+
+// ==================== UTILS ====================
+const VIDEO_BASE = 'https://www.justice.gov/epstein/files/';
+
+function proxyUrl(f) {
+  return '/video/' + encodeURI(f.url.replace(VIDEO_BASE, ''));
+}
+
+function formatSize(b) {
+  if (!b || b === 0) return '0 B';
+  const u = ['B','KB','MB','GB'];
+  const i = Math.floor(Math.log(b) / Math.log(1024));
+  return (b / Math.pow(1024, i)).toFixed(i > 0 ? 1 : 0) + ' ' + u[i];
+}
+
+function formatTime(s) {
+  if (!s || isNaN(s)) return '0:00';
+  const m = Math.floor(s / 60);
+  const sec = Math.floor(s % 60);
+  return m + ':' + String(sec).padStart(2, '0');
+}
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.add('hidden'), 2000);
+}
+
+function getFilename(f) {
+  return f.url.split('/').pop();
+}
+
+// ==================== DATA LOADING ====================
+async function loadData() {
+  try {
+    const res = await fetch('./media_files.json');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const json = await res.json();
+    S.files = (json.found || []).map(f => ({
+      ...f,
+      filename: f.url.split('/').pop(),
+      name: f.url.split('/').pop().replace(/\.[^.]+$/, ''),
+    }));
+    loadWatched();
+    applyFilters();
+    handleHash();
+    if (S.idx < 0 && S.filtered.length > 0) loadVideo(0);
+  } catch (e) {
+    $('file-list').innerHTML = '<div class="p-3 text-xs text-red-400">Failed to load data/media_files.json</div>';
+  }
+}
+
+// ==================== FILTERS & SORT ====================
+function applyFilters() {
+  const ext = $('filter-ext').value;
+  const ds = $('filter-dataset').value;
+  const ws = $('filter-watched').value;
+  const q = $('search-input').value.toLowerCase().trim();
+  const [sortField, sortDir] = $('sort-by').value.split('-');
+
+  S.filtered = S.files.filter(f => {
+    if (ext !== 'all' && f.extension !== ext) return false;
+    if (ds !== 'all' && f.dataset !== parseInt(ds)) return false;
+    if (ws === 'watched' && !S.watched.has(f.file_num)) return false;
+    if (ws === 'unwatched' && S.watched.has(f.file_num)) return false;
+    if (q && !f.filename.toLowerCase().includes(q) && !String(f.file_num).includes(q)) return false;
+    return true;
+  });
+
+  const dir = sortDir === 'desc' ? -1 : 1;
+  S.filtered.sort((a, b) => {
+    let va, vb;
+    switch (sortField) {
+      case 'name': va = a.filename.toLowerCase(); vb = b.filename.toLowerCase(); return va < vb ? -dir : va > vb ? dir : 0;
+      case 'size': return (a.size - b.size) * dir;
+      case 'dataset': return (a.dataset - b.dataset) * dir || (a.file_num - b.file_num) * dir;
+      case 'ext': va = a.extension; vb = b.extension; return va < vb ? -dir : va > vb ? dir : 0;
+      default: return (a.file_num - b.file_num) * dir;
+    }
+  });
+
+  // Try to maintain current video
+  if (S.idx >= 0 && S.view === 'playlist') {
+    const cur = S.files[S._absoluteIdx];
+    if (cur) {
+      const newIdx = S.filtered.indexOf(cur);
+      S.idx = newIdx >= 0 ? newIdx : -1;
+    }
+  }
+
+  renderSidebar();
+  renderGrid();
+  updateCounts();
+}
+
+function updateCounts() {
+  const w = S.files.filter(f => S.watched.has(f.file_num)).length;
+  $('file-count').textContent = S.filtered.length + ' / ' + S.files.length + ' files';
+  $('watched-count').textContent = w + ' watched';
+}
+
+// ==================== SIDEBAR RENDERING ====================
+function renderSidebar() {
+  const list = $('file-list');
+  let html = '';
+  for (let i = 0; i < S.filtered.length; i++) {
+    const f = S.filtered[i];
+    const active = i === S.idx;
+    const watched = S.watched.has(f.file_num);
+    const extColors = { mp4: 'text-green-400', avi: 'text-yellow-400', mov: 'text-purple-400', mp3: 'text-pink-400' };
+    html += `<div class="file-item flex items-center gap-1.5 px-2 py-1 hover:bg-zinc-800 cursor-pointer text-[11px] border-b border-zinc-800/50 ${active ? 'active' : ''}" data-idx="${i}" onclick="loadVideo(${i})">
+      <span class="w-3 shrink-0 ${watched ? 'text-green-500' : 'text-zinc-700'}">${watched ? '&#10003;' : '&#9675;'}</span>
+      <span class="flex-1 truncate font-mono ${active ? '' : 'text-zinc-300'}" title="${f.filename}">${f.name}</span>
+      <span class="ext-badge px-1 ${active ? '' : 'bg-zinc-800'} rounded text-[9px] ${extColors[f.extension] || 'text-zinc-400'}">.${f.extension}</span>
+      <span class="size-text text-[9px] ${active ? '' : 'text-zinc-600'} w-12 text-right shrink-0">${formatSize(f.size)}</span>
+    </div>`;
+  }
+  list.innerHTML = html;
+  scrollToActive();
+}
+
+function scrollToActive() {
+  const el = document.querySelector('.file-item.active');
+  if (el) el.scrollIntoView({ block: 'nearest' });
+}
+
+// ==================== GRID RENDERING ====================
+function renderGrid() {
+  const c = $('grid-container');
+  c.style.gridTemplateColumns = `repeat(${S.gridCols}, 1fr)`;
+  // Tear down previous observer
+  if (S.gridObserver) { S.gridObserver.disconnect(); S.gridObserver = null; }
+  const playable = new Set(['mp4','mov','webm','ogg']);
+  let html = '';
+  for (let i = 0; i < S.filtered.length; i++) {
+    const f = S.filtered[i];
+    const watched = S.watched.has(f.file_num);
+    const canPreview = playable.has(f.extension);
+    html += `<div class="grid-card border border-zinc-800 rounded overflow-hidden cursor-pointer hover:border-zinc-600 transition-colors group relative" data-grid-idx="${i}" onclick="playFromGrid(${i})">
+      <div class="aspect-video bg-zinc-950 relative overflow-hidden">
+        ${canPreview
+          ? `<video class="grid-thumb w-full h-full object-cover" data-src="${proxyUrl(f)}" preload="none" muted playsinline></video>`
+          : `<div class="w-full h-full flex items-center justify-center bg-zinc-900"><span class="text-zinc-600 text-[10px] font-mono">.${f.extension}</span></div>`
+        }
+        <div class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/30">
+          <div class="w-9 h-9 bg-blue-600 rounded-full flex items-center justify-center shadow-lg">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="white"><path d="M8 5v14l11-7z"/></svg>
+          </div>
+        </div>
+        ${watched ? '<div class="absolute top-1 right-1 w-4 h-4 bg-green-600 rounded-full flex items-center justify-center text-[8px] text-white font-bold">&#10003;</div>' : ''}
+        <div class="absolute bottom-1 right-1 px-1 rounded text-[8px] font-mono bg-black/60 text-zinc-300">${formatSize(f.size)}</div>
+      </div>
+      <div class="bg-zinc-900 px-1.5 py-1">
+        <div class="font-mono text-[10px] text-zinc-300 truncate" title="${f.filename}">${f.name}</div>
+      </div>
+    </div>`;
+  }
+  c.innerHTML = html;
+  initGridThumbs();
+}
+
+function initGridThumbs() {
+  const thumbs = document.querySelectorAll('.grid-thumb');
+  if (!thumbs.length) return;
+  let loading = 0;
+  const MAX_CONCURRENT = 4;
+  const queue = [];
+
+  function loadNext() {
+    while (loading < MAX_CONCURRENT && queue.length) {
+      const v = queue.shift();
+      if (!v.dataset.src) continue;
+      loading++;
+      v.src = v.dataset.src;
+      v.load();
+      const onMeta = () => {
+        v.removeEventListener('loadedmetadata', onMeta);
+        v.currentTime = Math.min(2, v.duration * 0.1 || 0);
+      };
+      const onSeeked = () => {
+        v.removeEventListener('seeked', onSeeked);
+        v.removeEventListener('error', onErr);
+        loading--;
+        loadNext();
+      };
+      const onErr = () => {
+        v.removeEventListener('loadedmetadata', onMeta);
+        v.removeEventListener('seeked', onSeeked);
+        v.removeEventListener('error', onErr);
+        v.removeAttribute('src');
+        v.parentElement.innerHTML = '<div class="w-full h-full flex items-center justify-center bg-zinc-900"><span class="text-zinc-600 text-[10px]">No preview</span></div>';
+        loading--;
+        loadNext();
+      };
+      v.addEventListener('loadedmetadata', onMeta);
+      v.addEventListener('seeked', onSeeked);
+      v.addEventListener('error', onErr);
+    }
+  }
+
+  S.gridObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (entry.isIntersecting) {
+        const v = entry.target;
+        S.gridObserver.unobserve(v);
+        queue.push(v);
+        loadNext();
+      }
+    }
+  }, { root: $('grid-view'), rootMargin: '200px' });
+
+  thumbs.forEach(v => S.gridObserver.observe(v));
+}
+
+// ==================== MOBILE HELPERS ====================
+function isMobile() { return window.innerWidth < 768; }
+
+function toggleSidebar() {
+  const sb = $('sidebar');
+  sb.classList.toggle('open');
+}
+
+function closeSidebar() {
+  $('sidebar').classList.remove('open');
+}
+
+function toggleMobileSearch() {
+  const bar = $('mobile-search-bar');
+  bar.classList.toggle('hidden');
+  if (!bar.classList.contains('hidden')) {
+    $('search-input-mobile').focus();
+  }
+}
+
+function toggleMobileFilters() {
+  $('mobile-filter-drawer').classList.toggle('open');
+}
+
+function syncSearch(val) {
+  $('search-input').value = val;
+  applyFilters();
+}
+
+function syncFilter(type, val) {
+  const map = { ext: 'filter-ext', dataset: 'filter-dataset', watched: 'filter-watched', sort: 'sort-by' };
+  const el = $(map[type]);
+  if (el) { el.value = val; applyFilters(); }
+}
+
+// Responsive grid columns
+function getDefaultGridCols() {
+  const w = window.innerWidth;
+  if (w < 480) return 2;
+  if (w < 768) return 3;
+  return 4;
+}
+
+window.addEventListener('resize', () => {
+  // Show/hide sidebar toggle
+  if (!isMobile()) {
+    closeSidebar();
+    $('mobile-search-bar').classList.add('hidden');
+    $('mobile-filter-drawer').classList.remove('open');
+  }
+});
+
+// ==================== VIEW SWITCHING ====================
+function setView(v) {
+  S.view = v;
+  $('playlist-view').classList.toggle('hidden', v !== 'playlist');
+  $('grid-view').classList.toggle('hidden', v !== 'grid');
+  $('btn-playlist').className = 'px-2 py-1 ' + (v === 'playlist' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-zinc-200');
+  $('btn-grid').className = 'px-2 py-1 ' + (v === 'grid' ? 'bg-blue-600 text-white' : 'text-zinc-400 hover:text-zinc-200');
+  $('grid-cols-ctrl').classList.toggle('hidden', v !== 'grid');
+  $('grid-cols-ctrl').style.display = v === 'grid' ? 'flex' : 'none';
+  if (v === 'grid') {
+    if (isMobile()) {
+      const cols = getDefaultGridCols();
+      S.gridCols = cols;
+      $('grid-cols').value = cols;
+      $('grid-cols-val').textContent = cols;
+    }
+    renderGrid();
+  }
+}
+
+function setGridCols(n) {
+  S.gridCols = parseInt(n);
+  $('grid-cols-val').textContent = n;
+  $('grid-container').style.gridTemplateColumns = `repeat(${n}, 1fr)`;
+}
+
+function playFromGrid(i) {
+  S.idx = i;
+  setView('playlist');
+  loadVideo(i);
+}
+
+// ==================== VIDEO PLAYER ====================
+function loadVideo(i) {
+  if (i < 0 || i >= S.filtered.length) return;
+  S.idx = i;
+  const f = S.filtered[i];
+  S._absoluteIdx = S.files.indexOf(f);
+
+  // Close sidebar on mobile
+  if (isMobile()) closeSidebar();
+
+  // Update URL hash
+  history.replaceState(null, '', '#v=' + f.file_num);
+
+  // Reset UI
+  $('video-error').classList.add('hidden');
+  $('center-play').classList.remove('hidden');
+  $('video-loading').classList.add('hidden');
+
+  // Load video via proxy
+  video.src = proxyUrl(f);
+  video.load();
+
+  // Update info bar
+  $('info-name').textContent = f.filename;
+  $('info-name').title = f.filename;
+  $('info-meta').textContent = `${formatSize(f.size)} · DS${f.dataset} · #${f.file_num}`;
+
+  // Update sidebar active
+  document.querySelectorAll('.file-item').forEach((el, idx) => {
+    el.classList.toggle('active', idx === i);
+  });
+  scrollToActive();
+
+  updatePlayButton();
+  $('progress-played').style.width = '0%';
+  $('progress-buffered').style.width = '0%';
+  $('time-display').textContent = '0:00 / 0:00';
+}
+
+function handlePlayerClick(e) {
+  if (e.target.closest('#video-controls') || e.target.closest('button')) return;
+  togglePlay();
+}
+
+function togglePlay() {
+  if (!video.src) return;
+  if (video.paused || video.ended) {
+    video.play().catch(() => {});
+  } else {
+    video.pause();
+  }
+}
+
+function skip(sec) {
+  if (!video.src) return;
+  video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + sec));
+}
+
+function nextVideo() {
+  if (S.idx < S.filtered.length - 1) loadVideo(S.idx + 1);
+}
+
+function prevVideo() {
+  if (S.idx > 0) loadVideo(S.idx - 1);
+}
+
+function setVolume(v) {
+  video.volume = parseFloat(v);
+  video.muted = false;
+  updateVolumeIcon();
+}
+
+function toggleMute() {
+  video.muted = !video.muted;
+  $('vol-slider').value = video.muted ? 0 : video.volume;
+  updateVolumeIcon();
+}
+
+function updateVolumeIcon() {
+  const v = video.muted ? 0 : video.volume;
+  let path;
+  if (v === 0) path = '<path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>';
+  else if (v < 0.5) path = '<path d="M7 9v6h4l5 5V4l-5 5H7z"/>';
+  else path = '<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>';
+  $('vol-icon').innerHTML = path;
+}
+
+function setSpeed(s) {
+  video.playbackRate = s;
+  $('btn-speed').textContent = s + 'x';
+  $('speed-menu').classList.add('hidden');
+}
+
+function toggleSpeedMenu() {
+  $('speed-menu').classList.toggle('hidden');
+}
+
+function toggleFullscreen() {
+  const w = $('player-wrapper');
+  if (document.fullscreenElement) {
+    document.exitFullscreen();
+  } else {
+    w.requestFullscreen().catch(() => {});
+  }
+}
+
+function updatePlayButton() {
+  const playing = !video.paused && !video.ended;
+  const icon = playing
+    ? '<path d="M6 4h4v16H6zM14 4h4v16H14z"/>'
+    : '<path d="M8 5v14l11-7z"/>';
+  $('btn-play').innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">${icon}</svg>`;
+  $('center-play').classList.toggle('hidden', playing);
+
+  // Show/hide controls
+  if (playing) {
+    $('player-wrapper').classList.remove('controls-visible');
+    startControlsTimer();
+  } else {
+    $('player-wrapper').classList.add('controls-visible');
+    clearTimeout(S.controlsTimer);
+  }
+}
+
+function showPlayAnim(playing) {
+  const el = $('play-anim');
+  const icon = playing
+    ? '<path d="M8 5v14l11-7z"/>'
+    : '<path d="M6 4h4v16H6zM14 4h4v16H14z"/>';
+  $('play-anim-icon').innerHTML = icon;
+  el.classList.remove('hidden');
+  el.querySelector('div').classList.remove('play-anim');
+  void el.querySelector('div').offsetWidth; // reflow
+  el.querySelector('div').classList.add('play-anim');
+  setTimeout(() => el.classList.add('hidden'), 400);
+}
+
+function startControlsTimer() {
+  clearTimeout(S.controlsTimer);
+  $('player-wrapper').classList.add('controls-visible');
+  if (!video.paused) {
+    S.controlsTimer = setTimeout(() => {
+      $('player-wrapper').classList.remove('controls-visible');
+    }, 2500);
+  }
+}
+
+// Progress bar seeking
+function startSeeking(e) {
+  S.seeking = true;
+  seekTo(e);
+  document.addEventListener('mousemove', seekMove);
+  document.addEventListener('mouseup', stopSeeking);
+}
+
+function seekMove(e) {
+  if (S.seeking) seekTo(e);
+}
+
+function stopSeeking() {
+  S.seeking = false;
+  document.removeEventListener('mousemove', seekMove);
+  document.removeEventListener('mouseup', stopSeeking);
+}
+
+function seekTo(e) {
+  const bar = $('progress-bar');
+  const rect = bar.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  if (video.duration) video.currentTime = pct * video.duration;
+}
+
+function hoverProgress(e) {
+  if (S.seeking) return;
+  const bar = $('progress-bar');
+  const rect = bar.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+  const time = (video.duration || 0) * pct;
+  const tip = $('time-tooltip');
+  tip.textContent = formatTime(time);
+  tip.style.left = (e.clientX - rect.left) + 'px';
+  tip.classList.remove('hidden');
+}
+
+function hideTimeTooltip() {
+  $('time-tooltip').classList.add('hidden');
+}
+
+// Touch support for progress bar
+function startSeekingTouch(e) {
+  e.preventDefault();
+  S.seeking = true;
+  seekToTouch(e);
+}
+
+function seekMoveTouch(e) {
+  if (S.seeking) { e.preventDefault(); seekToTouch(e); }
+}
+
+function seekToTouch(e) {
+  const touch = e.touches[0];
+  const bar = $('progress-bar');
+  const rect = bar.getBoundingClientRect();
+  const pct = Math.max(0, Math.min(1, (touch.clientX - rect.left) / rect.width));
+  if (video.duration) video.currentTime = pct * video.duration;
+}
+
+// Keep controls visible on touch
+$('player-wrapper').addEventListener('touchstart', () => {
+  startControlsTimer();
+}, { passive: true });
+
+// Video events
+video.addEventListener('timeupdate', () => {
+  if (!video.duration) return;
+  const pct = (video.currentTime / video.duration) * 100;
+  $('progress-played').style.width = pct + '%';
+  $('progress-thumb').style.left = `calc(${pct}% - 6px)`;
+  $('time-display').textContent = formatTime(video.currentTime) + ' / ' + formatTime(video.duration);
+});
+
+video.addEventListener('progress', () => {
+  if (video.buffered.length > 0 && video.duration) {
+    const end = video.buffered.end(video.buffered.length - 1);
+    $('progress-buffered').style.width = (end / video.duration * 100) + '%';
+  }
+});
+
+video.addEventListener('loadedmetadata', () => {
+  $('time-display').textContent = '0:00 / ' + formatTime(video.duration);
+  $('video-loading').classList.add('hidden');
+});
+
+video.addEventListener('play', () => {
+  updatePlayButton();
+  showPlayAnim(true);
+  // Mark as watched
+  if (S.idx >= 0 && S.idx < S.filtered.length) {
+    markWatched(S.filtered[S.idx].file_num);
+  }
+});
+
+video.addEventListener('pause', () => {
+  updatePlayButton();
+  showPlayAnim(false);
+});
+
+video.addEventListener('ended', () => {
+  updatePlayButton();
+});
+
+video.addEventListener('waiting', () => {
+  $('video-loading').classList.remove('hidden');
+});
+
+video.addEventListener('canplay', () => {
+  $('video-loading').classList.add('hidden');
+});
+
+video.addEventListener('error', () => {
+  $('video-loading').classList.add('hidden');
+  $('center-play').classList.add('hidden');
+  const f = S.idx >= 0 ? S.filtered[S.idx] : null;
+  const isAvi = f && f.extension === 'avi';
+  $('error-msg').textContent = isAvi
+    ? `Browser cannot play .avi — download to view.`
+    : 'Failed to load. Cookies in cookies.txt may be expired.';
+  $('video-error').classList.remove('hidden');
+});
+
+// Mouse move on player for controls visibility
+$('player-wrapper').addEventListener('mousemove', () => {
+  startControlsTimer();
+});
+
+// ==================== DOWNLOAD & SHARE ====================
+function downloadVideo() {
+  if (S.idx < 0) return;
+  const f = S.filtered[S.idx];
+  const a = document.createElement('a');
+  a.href = proxyUrl(f);
+  a.download = f.filename;
+  a.click();
+  toast('Download started');
+}
+
+function copyLink() {
+  if (S.idx < 0) return;
+  const f = S.filtered[S.idx];
+  const url = location.origin + location.pathname + '#v=' + f.file_num;
+  navigator.clipboard.writeText(url).then(() => {
+    toast('Link copied!');
+  }).catch(() => {
+    // Fallback
+    const ta = document.createElement('textarea');
+    ta.value = url;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    toast('Link copied!');
+  });
+}
+
+// ==================== STATS & LOCALSTORAGE ====================
+function markWatched(fileNum) {
+  if (S.watched.has(fileNum)) return;
+  S.watched.add(fileNum);
+  saveWatched();
+  updateCounts();
+  // Update sidebar item
+  const items = document.querySelectorAll('.file-item');
+  items.forEach(el => {
+    const idx = parseInt(el.dataset.idx);
+    if (idx < S.filtered.length && S.filtered[idx].file_num === fileNum) {
+      el.querySelector('span').textContent = '✓';
+      el.querySelector('span').className = 'w-3 shrink-0 text-green-500';
+    }
+  });
+}
+
+function saveWatched() {
+  localStorage.setItem('ef_watched', JSON.stringify([...S.watched]));
+}
+
+function loadWatched() {
+  try {
+    const data = JSON.parse(localStorage.getItem('ef_watched') || '[]');
+    S.watched = new Set(data);
+  } catch { S.watched = new Set(); }
+}
+
+function toggleStats() {
+  const m = $('stats-modal');
+  m.classList.toggle('hidden');
+  if (!m.classList.contains('hidden')) renderStats();
+}
+
+function renderStats() {
+  const total = S.files.length;
+  const watched = S.files.filter(f => S.watched.has(f.file_num)).length;
+  const pct = total ? Math.round((watched / total) * 100) : 0;
+
+  // Extension breakdown
+  const byExt = {};
+  S.files.forEach(f => { byExt[f.extension] = (byExt[f.extension] || 0) + 1; });
+
+  // Dataset breakdown
+  const byDS = {};
+  S.files.forEach(f => { byDS[f.dataset] = (byDS[f.dataset] || 0) + 1; });
+
+  // Watched by extension
+  const watchedByExt = {};
+  S.files.filter(f => S.watched.has(f.file_num)).forEach(f => {
+    watchedByExt[f.extension] = (watchedByExt[f.extension] || 0) + 1;
+  });
+
+  // Watched by dataset
+  const watchedByDS = {};
+  S.files.filter(f => S.watched.has(f.file_num)).forEach(f => {
+    watchedByDS[f.dataset] = (watchedByDS[f.dataset] || 0) + 1;
+  });
+
+  // Total size
+  const totalSize = S.files.reduce((a, f) => a + f.size, 0);
+
+  let html = `
+    <div class="flex justify-between items-center">
+      <div>
+        <div class="text-2xl font-bold text-zinc-100">${watched}<span class="text-zinc-500 text-sm">/${total}</span></div>
+        <div class="text-zinc-500">videos watched</div>
+      </div>
+      <div class="text-right">
+        <div class="text-2xl font-bold text-zinc-100">${pct}%</div>
+        <div class="text-zinc-500">progress</div>
+      </div>
+    </div>
+    <div class="w-full h-2 bg-zinc-800 rounded overflow-hidden">
+      <div class="h-full bg-blue-600 rounded" style="width:${pct}%"></div>
+    </div>
+    <div class="text-zinc-500">Total size: ${formatSize(totalSize)}</div>
+
+    <div class="font-bold text-zinc-300 mt-2">By Extension</div>
+    <div class="space-y-1">
+      ${Object.entries(byExt).sort((a,b) => b[1]-a[1]).map(([ext, count]) => {
+        const w = watchedByExt[ext] || 0;
+        const p = Math.round(w/count*100);
+        return `<div class="flex items-center gap-2">
+          <span class="w-8 font-mono text-zinc-400">.${ext}</span>
+          <div class="flex-1 h-1.5 bg-zinc-800 rounded overflow-hidden">
+            <div class="h-full bg-blue-600 rounded" style="width:${p}%"></div>
+          </div>
+          <span class="text-zinc-400 w-20 text-right">${w}/${count} (${p}%)</span>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <div class="font-bold text-zinc-300 mt-2">By Dataset</div>
+    <div class="space-y-1">
+      ${Object.entries(byDS).sort((a,b) => a[0]-b[0]).map(([ds, count]) => {
+        const w = watchedByDS[ds] || 0;
+        const p = Math.round(w/count*100);
+        return `<div class="flex items-center gap-2">
+          <span class="w-8 text-zinc-400">DS${ds}</span>
+          <div class="flex-1 h-1.5 bg-zinc-800 rounded overflow-hidden">
+            <div class="h-full bg-blue-600 rounded" style="width:${p}%"></div>
+          </div>
+          <span class="text-zinc-400 w-20 text-right">${w}/${count} (${p}%)</span>
+        </div>`;
+      }).join('')}
+    </div>
+
+    <button onclick="if(confirm('Clear all watched history?')){S.watched.clear();saveWatched();applyFilters();renderStats();toast('History cleared')}" class="mt-2 w-full px-2 py-1 bg-red-900/50 hover:bg-red-900 text-red-400 rounded text-center">Clear Watch History</button>
+  `;
+  $('stats-content').innerHTML = html;
+}
+
+// ==================== URL ROUTING ====================
+function handleHash() {
+  const hash = location.hash;
+  if (!hash) return;
+  const match = hash.match(/#v=(\d+)/);
+  if (match) {
+    const fileNum = parseInt(match[1]);
+    const idx = S.filtered.findIndex(f => f.file_num === fileNum);
+    if (idx >= 0) {
+      S.idx = idx;
+      setView('playlist');
+      loadVideo(idx);
+    } else {
+      // Try in all files - might be filtered out
+      const allIdx = S.files.findIndex(f => f.file_num === fileNum);
+      if (allIdx >= 0) {
+        // Reset filters to show this file
+        $('filter-ext').value = 'all';
+        $('filter-dataset').value = 'all';
+        $('filter-watched').value = 'all';
+        $('search-input').value = '';
+        applyFilters();
+        const newIdx = S.filtered.findIndex(f => f.file_num === fileNum);
+        if (newIdx >= 0) {
+          S.idx = newIdx;
+          setView('playlist');
+          loadVideo(newIdx);
+        }
+      }
+    }
+  }
+}
+
+window.addEventListener('hashchange', handleHash);
+
+// ==================== KEYBOARD SHORTCUTS ====================
+document.addEventListener('keydown', e => {
+  // Don't handle if typing in input
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
+
+  // Close modals on Escape
+  if (e.key === 'Escape') {
+    if (!$('stats-modal').classList.contains('hidden')) { toggleStats(); return; }
+    if (!$('shortcuts-modal').classList.contains('hidden')) { toggleShortcuts(); return; }
+    if (document.fullscreenElement) { document.exitFullscreen(); return; }
+    return;
+  }
+
+  switch (e.key) {
+    case ' ':
+    case 'k': e.preventDefault(); togglePlay(); break;
+    case 'j': skip(-10); break;
+    case 'l': skip(10); break;
+    case 'ArrowLeft': e.preventDefault(); skip(-5); break;
+    case 'ArrowRight': e.preventDefault(); skip(5); break;
+    case 'ArrowUp': e.preventDefault(); setVolume(Math.min(1, video.volume + 0.05)); $('vol-slider').value = video.volume; break;
+    case 'ArrowDown': e.preventDefault(); setVolume(Math.max(0, video.volume - 0.05)); $('vol-slider').value = video.volume; break;
+    case 'f': toggleFullscreen(); break;
+    case 'm': toggleMute(); break;
+    case 'n': nextVideo(); break;
+    case 'p': prevVideo(); break;
+    case '/': e.preventDefault(); $('search-input').focus(); break;
+    case '?': toggleShortcuts(); break;
+    default:
+      // 0-9 for seeking
+      if (e.key >= '0' && e.key <= '9' && video.duration) {
+        video.currentTime = video.duration * (parseInt(e.key) / 10);
+      }
+  }
+});
+
+function toggleShortcuts() {
+  $('shortcuts-modal').classList.toggle('hidden');
+}
+
+// Close speed menu on outside click
+document.addEventListener('click', e => {
+  if (!e.target.closest('#btn-speed') && !e.target.closest('#speed-menu')) {
+    $('speed-menu').classList.add('hidden');
+  }
+});
+
+// ==================== SEARCH ====================
+$('search-input').addEventListener('input', () => {
+  applyFilters();
+});
+
+// ==================== AGE VERIFICATION ====================
+function ageVerify(confirmed) {
+  if (confirmed) {
+    localStorage.setItem('ef_age_verified', 'true');
+    $('age-gate').classList.add('hidden');
+    loadData();
+  } else {
+    $('age-gate').classList.add('hidden');
+    $('age-denied').classList.remove('hidden');
+  }
+}
+
+// ==================== INIT ====================
+// Set responsive grid defaults
+S.gridCols = getDefaultGridCols();
+$('grid-cols').value = S.gridCols;
+$('grid-cols-val').textContent = S.gridCols;
+// Show mobile nav elements
+if (isMobile()) {
+  $('btn-sidebar-toggle').style.display = 'block';
+}
+
+if (localStorage.getItem('ef_age_verified') === 'true') {
+  loadData();
+} else {
+  $('age-gate').classList.remove('hidden');
+}
+</script>
+</body>
+</html>

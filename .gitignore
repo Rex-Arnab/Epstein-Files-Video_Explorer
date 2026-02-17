@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.DS_Store
+cookies.txt
+*.bkp
+*.bpk
+helper-files/**
+.vscode/**

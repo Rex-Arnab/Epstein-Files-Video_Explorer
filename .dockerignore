@@ -1,0 +1,14 @@
+.git
+.github
+*.csv
+*.bkp
+*.bpk
+cookies.txt*
+scraper.py
+console_scraper.js
+search_index.json
+__pycache__
+*.pyc
+.DS_Store
+helper-files/**
+.vscode/**
